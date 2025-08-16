@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>Digital Ideas Metaverse – VRM Walk</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html, body { margin:0; height:100%; background:#101015; color:#eaeaf0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    #myCanvas { display:block; width:100vw; height:100vh; }
+    .ui {
+      position: fixed; inset: 16px 16px auto auto; display:flex; gap:8px; align-items:center; z-index: 10;
+      background: rgba(12,12,16,.6); backdrop-filter: blur(6px); border:1px solid rgba(255,255,255,.08);
+      padding:8px 10px; border-radius:10px;
+    }
+    .ui input[type="file"] { display:none; }
+    .ui label, .ui button {
+      cursor:pointer; border:none; border-radius:8px; padding:8px 10px; color:#eaeaf0;
+      background:#2b2f3a; transition:.15s; font-size:14px;
+    }
+    .ui label:hover, .ui button:hover { background:#3b4252; }
+    .help {
+      position: fixed; left: 12px; bottom: 12px; z-index: 10; opacity: .9; font-size: 12px; line-height:1.5;
+      background: rgba(12,12,16,.55); border:1px solid rgba(255,255,255,.08); border-radius:10px; padding:8px 10px;
+    }
+    .badge {
+      position: fixed; left: 12px; top: 12px; z-index: 10; font-size: 12px;
+      background:#2b2f3a; border:1px solid rgba(255,255,255,.08); padding:6px 8px; border-radius:8px; opacity:.9;
+    }
+    .label {
+      color:#fff; padding:.25rem .5rem; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.15); border-radius:8px;
+      font-size:12px; white-space:nowrap;
+    }
+  </style>
+
+  <!-- CDN Import Map -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+      "pixiv/three-vrm": "https://unpkg.com/@pixiv/three-vrm@3.3.6/lib/three-vrm.module.min.js"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+    import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+    import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+    import { VRMLoaderPlugin } from "pixiv/three-vrm";
+
+    // ===== 基本セットアップ =====
+    const canvas = document.querySelector("#myCanvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+    renderer.setPixelRatio(devicePixelRatio);
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c0c12);
+
+    const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 200);
+    camera.position.set(0, 2.2, 7);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 12;
+
+    const labelRenderer = new CSS2DRenderer();
+    labelRenderer.setSize(innerWidth, innerHeight);
+    labelRenderer.domElement.style.position = "fixed";
+    labelRenderer.domElement.style.inset = "0";
+    labelRenderer.domElement.style.pointerEvents = "none";
+    document.body.appendChild(labelRenderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, .7));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+    dir.position.set(5, 10, 3);
+    scene.add(dir);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshStandardMaterial({ color: 0x1a1a22, metalness:0, roughness:.95 })
+    );
+    floor.rotation.x = -Math.PI/2;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(80, 80, 0x333846, 0x202530);
+    grid.material.opacity = .65; grid.material.transparent = true;
+    scene.add(grid);
+
+    // ===== 展示ブース =====
+    const BOOTHS = [
+      { pos:[ -8, 1.1, -8], title:"AIプロダクト：要件定義支援", color:0x3a73ff },
+      { pos:[  0, 1.1, -8], title:"可視化：工場DXダッシュボード", color:0xff6f3a },
+      { pos:[  8, 1.1, -8], title:"自動化：帳票RPA + GPT", color:0x22cc88 },
+      { pos:[ -8, 1.1,  0], title:"UI/UX：セルフ改善アプリ", color:0xb353ff },
+      { pos:[  0, 1.1,  0], title:"3D/Metaverse：展示空間", color:0xf0bf2a },
+      { pos:[  8, 1.1,  0], title:"教育：生成AIトレーニング", color:0x39c0f0 },
+      { pos:[ -8, 1.1,  8], title:"製造：現場AIアシスタント", color:0xf06292 },
+      { pos:[  0, 1.1,  8], title:"検索：社内ナレッジRAG", color:0x7bd88f },
+      { pos:[  8, 1.1,  8], title:"PowerApps：業務アプリ群", color:0xffc66d },
+    ];
+    const boothBoxes = [];
+    for (const b of BOOTHS) {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 2.2, 1.2),
+        new THREE.MeshStandardMaterial({ color: b.color, metalness:.2, roughness:.6 })
+      );
+      box.position.set(...b.pos);
+      scene.add(box);
+      boothBoxes.push(box);
+
+      const labelEl = document.createElement("div");
+      labelEl.className = "label";
+      labelEl.textContent = b.title;
+      const label = new CSS2DObject(labelEl);
+      label.position.set(0, 1.5, 0);
+      box.add(label);
+    }
+
+    const BOUNDS = 39; // ±の境界
+
+    // ===== VRM・歩行 =====
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
+    const fbxLoader = new FBXLoader();
+
+    async function loadMixamoAnimation(url, vrm) {
+      return new Promise((resolve) => {
+        fbxLoader.load(url, (fbx) => {
+          const srcClip = fbx.animations?.[0];
+          if (!srcClip) { resolve(null); return; }
+          try { vrm?.humanoid?.resetNormalizedPose?.(); } catch {}
+          let retargeted = null;
+          try {
+            retargeted = SkeletonUtils.retargetClip(vrm.scene, fbx, srcClip, {
+              useTargetMatrix: true, preserveIK: false
+            });
+          } catch (e) { console.error(e); resolve(null); return; }
+          retargeted.name = srcClip.name || "mixamo";
+          retargeted.tracks = retargeted.tracks.filter(t => t?.times?.length);
+          resolve(retargeted);
+        }, undefined, (err)=>{ console.error(err); resolve(null); });
+      });
+    }
+
+    async function loadVRM(url) {
+      return new Promise((resolve)=>{
+        gltfLoader.load(url,
+          (gltf)=> resolve(gltf.userData.vrm),
+          undefined,
+          (err)=> { console.warn("VRM load failed:", err); resolve(null); }
+        );
+      });
+    }
+
+    let vrm = null, mixer = null, walkAction = null;
+
+    // 入力
+    const keys = { w:false, a:false, s:false, d:false, shift:false };
+    addEventListener("keydown", (e)=>{ if(e.repeat) return; if(e.key in keys) keys[e.key]=true; if(e.key==="Shift") keys.shift=true; });
+    addEventListener("keyup",   (e)=>{ if(e.key in keys) keys[e.key]=false; if(e.key==="Shift") keys.shift=false; });
+
+    const player = { yaw:0, speedWalk:1.8, speedRun:3.2, obj:null };
+
+    function movePlayer(dt){
+      if (!pla
